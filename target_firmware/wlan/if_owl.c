@@ -2103,8 +2103,8 @@ static void ath_bar_tx(struct ath_softc_tgt *sc,
 	bar->i_fc[0] = IEEE80211_FC0_VERSION_0 |
 		IEEE80211_FC0_TYPE_CTL |
 		IEEE80211_FC0_SUBTYPE_BAR;
-	bar->i_ctl = tid->tidno << IEEE80211_BAR_CTL_TID_S |
-		IEEE80211_BAR_CTL_COMBA;
+	bar->i_ctl = adf_os_cpu_to_le16(tid->tidno << IEEE80211_BAR_CTL_TID_S |
+					IEEE80211_BAR_CTL_COMBA);
 	bar->i_seq = adf_os_cpu_to_le16(tid->seq_start << IEEE80211_SEQ_SEQ_SHIFT);
 
 	bf->bf_seqno = tid->seq_start << IEEE80211_SEQ_SEQ_SHIFT;
