@@ -719,8 +719,14 @@ ath_tgt_tid_drain(struct ath_softc_tgt *sc, struct ath_atx_tid *tid)
 		ath_tx_freebuf(sc, bf);
 	}
 
+	/* The frames of the window were on the air: skip their numbers */
+	while (tid->baw_head != tid->baw_tail) {
+		TX_BUF_BITMAP_CLR(tid->tx_buf_bitmap, tid->baw_head);
+		INCR(tid->baw_head, ATH_TID_MAX_BUFS);
+		INCR(tid->seq_start, IEEE80211_SEQ_MAX);
+	}
+
 	tid->seq_next = tid->seq_start;
-	tid->baw_tail = tid->baw_head;
 }
 
 static void ath_tgt_tx_comp_normal(struct ath_softc_tgt *sc,
