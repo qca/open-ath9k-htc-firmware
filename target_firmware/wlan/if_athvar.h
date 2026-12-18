@@ -257,6 +257,7 @@ typedef asf_tailq_head(ath_tx_bufhead_s, ath_tx_buf) ath_tx_bufhead;
 #define TID_CLEANUP_INPROGRES 0x1
 #define TID_AGGR_ENABLED 0x2
 #define TID_REINITIALIZE 0x4
+#define TID_BAR_PENDING 0x8
 
 #define TAILQ_DEQ(_q, _elm, _field) do {			\
 		(_elm) = asf_tailq_first((_q));			\
