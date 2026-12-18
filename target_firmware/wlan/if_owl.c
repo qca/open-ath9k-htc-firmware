@@ -713,10 +713,17 @@ void
 ath_tgt_tid_drain(struct ath_softc_tgt *sc, struct ath_atx_tid *tid)
 {
 	struct ath_tx_buf *bf;
+	struct ath_tx_buf *bar = NULL;
+	a_int32_t need_bar = (tid->flag & TID_AGGR_ENABLED) &&
+		(tid->baw_head != tid->baw_tail ||
+		 (tid->flag & TID_BAR_PENDING));
 
 	while (!asf_tailq_empty(&tid->buf_q)) {
 		TAILQ_DEQ(&tid->buf_q, bf, bf_list);
-		ath_tx_freebuf(sc, bf);
+		if (need_bar && !bar)
+			bar = bf;
+		else
+			ath_tx_freebuf(sc, bf);
 	}
 
 	/* The frames of the window were on the air: skip their numbers */
@@ -727,6 +734,39 @@ ath_tgt_tid_drain(struct ath_softc_tgt *sc, struct ath_atx_tid *tid)
 	}
 
 	tid->seq_next = tid->seq_start;
+
+	/* Its buffer becomes the BAR that moves the receiver's window */
+	tid->flag &= ~TID_BAR_PENDING;
+	if (bar) {
+		asf_tailq_insert_tail(&tid->buf_q, bar, bf_list);
+		tid->flag |= TID_BAR_PENDING;
+	}
+}
+
+/* Send the BAR a drain left behind; true when the TID now waits for it */
+static a_int32_t
+ath_tgt_tx_bar_pending(struct ath_softc_tgt *sc, struct ath_atx_tid *tid)
+{
+	struct ath_tx_buf *bf;
+
+	if (!(tid->flag & TID_BAR_PENDING))
+		return 0;
+
+	tid->flag &= ~TID_BAR_PENDING;
+
+	bf = asf_tailq_first(&tid->buf_q);
+	if (!bf)
+		return 0;
+
+	asf_tailq_remove(&tid->buf_q, bf, bf_list);
+
+	if (!(tid->flag & TID_AGGR_ENABLED)) {
+		ath_tx_freebuf(sc, bf);
+		return 0;
+	}
+
+	ath_bar_tx(sc, tid, bf);
+	return 1;
 }
 
 static void ath_tgt_tx_comp_normal(struct ath_softc_tgt *sc,
@@ -1350,6 +1390,8 @@ ath_tgt_handle_aggr(struct ath_softc_tgt *sc, struct ath_tx_buf *bf)
 
 	bf->bf_comp = ath_tgt_tx_comp_aggr;
 
+	ath_tgt_tx_bar_pending(sc, tid);
+
 	within_baw = BAW_WITHIN(tid->seq_start, tid->baw_size,
 				SEQNO_FROM_BF_SEQNO(bf->bf_seqno));
 
@@ -1372,6 +1414,8 @@ ath_tgt_tx_sched_normal(struct ath_softc_tgt *sc, ath_atx_tid_t *tid)
 {
 	struct ath_tx_buf *bf;
 	struct ath_txq *txq =TID_TO_ACTXQ(tid->tidno);;
+
+	ath_tgt_tx_bar_pending(sc, tid);
 
 	do {
 		if (asf_tailq_empty(&tid->buf_q))
@@ -1397,6 +1441,9 @@ ath_tgt_tx_sched_aggr(struct ath_softc_tgt *sc, ath_atx_tid_t *tid)
 
 
 	if (asf_tailq_empty(&tid->buf_q))
+		return;
+
+	if (ath_tgt_tx_bar_pending(sc, tid))
 		return;
 
 	do {
@@ -1965,6 +2012,9 @@ void ath_tgt_tx_cleanup(struct ath_softc_tgt *sc, struct ath_node_target *an,
 {
 	struct ath_tx_buf *bf;
 	struct ath_tx_buf *bf_next;
+
+	if (discard_all)
+		tid->flag &= ~TID_BAR_PENDING;
 
 	bf = asf_tailq_first(&tid->buf_q);
 
